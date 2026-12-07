@@ -30,7 +30,7 @@ from .tracker import Hub
 _LOGGER = logging.getLogger(__name__)
 
 DOMAIN = "workout_tracker"
-VERSION = "1.7.1"
+VERSION = "1.8.0"
 PANEL_URL = "workout"
 STATIC_URL = "/workout_tracker/static"
 EXPORT_URL = "/workout_tracker/export"
@@ -63,6 +63,9 @@ SERVICES = {
     "delete_set": ("delete_set", ["set_id"]),
     "add_set": ("add_set", ["day", "exercise", "weight", "reps", "rpe"]),
     "log_body": ("log_body", ["metric", "value", "day"]),
+    "food_save": ("food_save", ["items", "title", "description", "slot", "day", "photo", "source", "meal_id"]),
+    "food_delete": ("food_delete", ["meal_id"]),
+    "food_settings": ("food_settings", ["targets", "ai", "comments"]),
     "log_cardio": ("log_cardio", ["activity", "minutes", "distance", "level", "kcal", "hr", "day"]),
     "delete_cardio": ("delete_cardio", ["entry_id"]),
     "add_cardio_activity": ("add_cardio_activity", ["name", "distance", "level"]),
@@ -130,6 +133,19 @@ class HassHost:
     def fire(self, event_type, data):
         self.hass.bus.async_fire(event_type, data)
 
+    def media_dir(self):
+        """Home Assistant's media folder (/media on Home Assistant OS)."""
+        dirs = getattr(self.hass.config, "media_dirs", None) or {}
+        return dirs.get("local") or next(iter(dirs.values()), None) or self.hass.config.path("media")
+
+    async def ai_task(self, data):
+        """Run ai_task.generate_data and return its response."""
+        return await self.hass.services.async_call("ai_task", "generate_data", data,
+                                                   blocking=True, return_response=True)
+
+    def background(self, coro):
+        self.hass.async_create_task(coro)
+
     def later(self, seconds, coro_fn):
         """Run coro_fn() after `seconds`; returns a cancel function."""
         async def fire(_now):
@@ -192,6 +208,7 @@ async def async_setup(hass: HomeAssistant, config) -> bool:
     websocket_api.async_register_command(hass, ws_subscribe)
     websocket_api.async_register_command(hass, ws_profiles)
     websocket_api.async_register_command(hass, ws_bundle)
+    websocket_api.async_register_command(hass, ws_food_estimate)
     return True
 
 
@@ -263,6 +280,64 @@ async def ws_bundle(hass: HomeAssistant, connection, msg) -> None:
     connection.send_result(msg["id"], {"profile": uid, **tracker.bundle})
 
 
+@websocket_api.websocket_command({
+    vol.Required("type"): "workout_tracker/food_estimate",
+    vol.Optional("profile"): vol.Any(str, None),
+    vol.Optional("description"): vol.Any(str, None),
+    vol.Optional("photo"): vol.Any(str, None),
+})
+@websocket_api.async_response
+async def ws_food_estimate(hass: HomeAssistant, connection, msg) -> None:
+    """Ask the AI what's in a meal (photo and/or description). Nothing is saved."""
+    hub = (hass.data.get(DOMAIN) or {}).get("hub")
+    if hub is None:
+        connection.send_error(msg["id"], "not_ready", "Workout Tracker is starting")
+        return
+    tracker = await hub.get(hub.profile(msg.get("profile") or (connection.user.id if connection.user else None)))
+    try:
+        result = await tracker.food_estimate(msg.get("description") or "", msg.get("photo"))
+    except Exception as err:  # noqa: BLE001 - show the reason on the page
+        _LOGGER.warning("workout_tracker: food estimate failed: %s", err)
+        connection.send_error(msg["id"], "estimate_failed", str(err) or err.__class__.__name__)
+        return
+    connection.send_result(msg["id"], result)
+
+
+class FoodPhotoView(HomeAssistantView):
+    """Meal photos: upload (POST) and show (GET). Signed-in users only."""
+
+    url = "/api/workout_tracker/food_photo"
+    extra_urls = ["/api/workout_tracker/food_photo/{profile}/{name}"]
+    name = "api:workout_tracker:food_photo"
+    requires_auth = True
+
+    def __init__(self, hass: HomeAssistant) -> None:
+        self.hass = hass
+
+    async def _tracker(self, request, profile):
+        hub = (self.hass.data.get(DOMAIN) or {}).get("hub")
+        if hub is None:
+            raise web.HTTPServiceUnavailable()
+        user = request.get("hass_user")
+        return await hub.get(hub.profile(profile or (user.id if user else None)))
+
+    async def post(self, request):
+        tracker = await self._tracker(request, request.query.get("profile"))
+        data = await request.read()
+        try:
+            name = await tracker.food_photo_save(data)
+        except ValueError as err:
+            return self.json_message(str(err), 400)
+        return self.json({"photo": name})
+
+    async def get(self, request, profile=None, name=None):
+        tracker = await self._tracker(request, profile)
+        path = tracker.photo_path(name)
+        if not path or not await self.hass.async_add_executor_job(os.path.isfile, path):
+            raise web.HTTPNotFound()
+        return web.FileResponse(path, headers={"Cache-Control": "private, max-age=86400"})
+
+
 async def _register_frontend(hass: HomeAssistant) -> None:
     store = hass.data[DOMAIN]
     if not store.get("static"):
@@ -276,6 +351,7 @@ async def _register_frontend(hass: HomeAssistant) -> None:
         # Load the cards everywhere, so they can also be used on any dashboard.
         frontend.add_extra_js_url(hass, CARD_URL)
         hass.http.register_view(DemoView(hass))
+        hass.http.register_view(FoodPhotoView(hass))
         store["static"] = True
     if PANEL_URL not in hass.data.get(frontend.DATA_PANELS, {}):
         await panel_custom.async_register_panel(

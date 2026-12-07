@@ -563,3 +563,58 @@ delete_cardio:
       required: true
       selector:
         number: {min: 1, max: 1000000, mode: box}
+food_save:
+  name: Save a meal
+  fields:
+    items:
+      name: Items
+      description: 'List of {name, amount, kcal, protein, carbs, fat, fiber}'
+      required: true
+      selector:
+        object: {}
+    title:
+      name: Title
+      selector:
+        text: {}
+    description:
+      name: Description
+      selector:
+        text: {}
+    slot:
+      name: Meal
+      selector:
+        select:
+          options: [breakfast, lunch, dinner, snack]
+    day:
+      name: Day
+      selector:
+        date: {}
+    meal_id:
+      name: Meal id (to change a saved meal)
+      selector:
+        number: {min: 1, max: 1000000, mode: box}
+food_delete:
+  name: Delete a meal
+  fields:
+    meal_id:
+      name: Meal id
+      required: true
+      selector:
+        number: {min: 1, max: 1000000, mode: box}
+food_settings:
+  name: Food targets and settings
+  fields:
+    targets:
+      name: Daily targets
+      description: '{kcal, protein, carbs, fat, fiber}'
+      selector:
+        object: {}
+    ai:
+      name: AI Task entity for photos
+      selector:
+        entity:
+          domain: ai_task
+    comments:
+      name: Comments on meals
+      selector:
+        boolean: {}

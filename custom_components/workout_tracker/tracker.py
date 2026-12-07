@@ -29,12 +29,13 @@ from . import core as wc
 from .activity import ActivityMixin
 from .texts import group as tgroup
 from .texts import tr
+from .food import FoodMixin
 from .meds import MedsMixin
 
 _LOGGER = logging.getLogger(__name__)
 HISTORY = 3
-PARTS = ("plan", "view", "selected", "day", "stats", "export", "rest", "meds", "activity", "cardio")
-EVERYDAY = tuple(p for p in PARTS if p != "meds")   # what a workout change refreshes
+PARTS = ("plan", "view", "selected", "day", "stats", "export", "rest", "meds", "activity", "cardio", "food")
+EVERYDAY = tuple(p for p in PARTS if p not in ("meds", "food"))   # what a workout change refreshes
 DEFAULT_REST = 90          # seconds between sets
 BUILTIN_CONFIG = os.path.join(os.path.dirname(os.path.abspath(__file__)), "exercises.yaml")
 
@@ -43,7 +44,7 @@ def _truthy(v):
     return v in (True, "true", "on", 1, "1", "True")
 
 
-class Tracker(MedsMixin, ActivityMixin):
+class Tracker(MedsMixin, ActivityMixin, FoodMixin):
     def __init__(self, host, db_path, config_path, export_dir, export_url, options, listeners=None,
                  user_id=None, owner=True):
         self.host = host
@@ -238,6 +239,12 @@ class Tracker(MedsMixin, ActivityMixin):
         if "cardio" in parts:
             c = await self.run(cd.cardio_part, self.db)
             self._set("cardio", c["week_minutes"], c)
+        if "food" in parts:
+            try:
+                f = await self.food_part_data()
+                self._set("food", round(f["days"][0]["totals"]["kcal"]), f)
+            except Exception as err:  # noqa: BLE001 - food shouldn't break the rest
+                _LOGGER.warning("workout_tracker: food data failed: %s", err)
         if "meds" in parts:
             m = await self.meds_part()
             self._set("meds", len(m["today"]), m)
@@ -615,6 +622,10 @@ class Tracker(MedsMixin, ActivityMixin):
     async def midnight(self):
         self.log_day = None
         self.last_pr = None
+        try:
+            await self.food_prune()
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.warning("workout_tracker: removing old food photos failed: %s", err)
         await self.load()
         await self.apply_suggestion()
         await self.publish(PARTS)

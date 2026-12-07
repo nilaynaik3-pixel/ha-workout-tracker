@@ -21,7 +21,7 @@ const ACTIONS = {
   start: { cls: "new", verb: (w) => (w ? L("Start around {w} kg", { w }) : L("Find your weight")) },
 };
 const RPES = [6, 7, 7.5, 8, 8.5, 9, 9.5, 10];
-const WT_VERSION = "1.7.1";
+const WT_VERSION = "1.8.0";
 const REST_CHOICES = [30, 45, 60, 90, 120, 150, 180, 240, 300];
 /** "1:30", "90" or "1.5m" -> seconds (null if it can't be read). */
 function parseRest(v) {
@@ -630,6 +630,66 @@ const NL = {
   "Notification": "Melding",
   "Also reaches you when the phone is locked or the app is closed": "Komt ook aan als je telefoon vergrendeld is of de app dicht is",
   "Arrives silently, since vibration is off": "Komt stil binnen, want trillen staat uit",
+  "Uploading the photo\u2026": "Foto uploaden\u2026",
+  "Couldn't upload the photo: {e}": "Foto uploaden lukte niet: {e}",
+  "Delete {m}?": "{m} verwijderen?",
+  "Deleted.": "Verwijderd.",
+  "Targets saved.": "Doelen opgeslagen.",
+  "Add a photo or write what you ate.": "Voeg een foto toe of schrijf wat je at.",
+  "Looking at your meal\u2026": "Je maaltijd wordt bekeken\u2026",
+  "Working it out\u2026": "Even uitrekenen\u2026",
+  "The AI couldn't estimate it: {e}": "De AI kon het niet schatten: {e}",
+  "Add at least one item with a name.": "Voeg minstens \u00e9\u00e9n onderdeel met een naam toe.",
+  "Meal saved.": "Maaltijd opgeslagen.",
+  "Last 7 days": "Afgelopen 7 dagen",
+  "P": "E",
+  "C": "K",
+  "F": "V",
+  "Fib": "Vez",
+  "Meal": "Maaltijd",
+  "of {t} kcal": "van {t} kcal",
+  "kcal over": "kcal te veel",
+  "kcal left": "kcal over",
+  "Set a calorie target in Settings to see what's left.": "Stel een caloriedoel in bij Instellingen om te zien wat er over is.",
+  "Includes {k} kcal burned by moving today.": "Inclusief {k} kcal verbrand door bewegen vandaag.",
+  "Nothing logged yet today. Tap + Meal and take a photo.": "Vandaag nog niets. Tik op + Maaltijd en maak een foto.",
+  "Nothing logged that day.": "Die dag niets opgeslagen.",
+  "Grams of protein \u00b7 carbs \u00b7 fat \u00b7 fiber": "Gram eiwit \u00b7 koolhydraten \u00b7 vet \u00b7 vezels",
+  "about {k} kcal and {p} g protein a day": "zo'n {k} kcal en {p} g eiwit per dag",
+  "Add a meal": "Maaltijd toevoegen",
+  "Remove photo": "Foto verwijderen",
+  "Take or choose a photo": "Maak of kies een foto",
+  "What's in it?": "Wat zit erin?",
+  "e.g. 2 rotis, dal, rice cooked in ghee": "bijv. 2 roti's, dal, rijst gekookt in ghee",
+  "A few words help a lot: amounts, oil or butter, sauces. The AI can't see those well.": "Een paar woorden helpen veel: hoeveelheden, olie of boter, sauzen. Die ziet de AI slecht.",
+  "Estimate with AI": "Schatten met AI",
+  "Enter it myself": "Zelf invullen",
+  "No AI Task found in Home Assistant. Add one (e.g. Google Gemini) to estimate from photos.": "Geen AI-taak gevonden in Home Assistant. Voeg er een toe (bijv. Google Gemini) om foto's te schatten.",
+  "Food": "Eten",
+  "Amount": "Hoeveelheid",
+  "Edit meal": "Maaltijd bewerken",
+  "Check and save": "Controleren en opslaan",
+  "AI estimates tend to be low. Check the amounts, especially oil, butter and sauces.": "AI-schattingen vallen vaak te laag uit. Controleer de hoeveelheden, vooral olie, boter en sauzen.",
+  "e.g. Dal rice": "bijv. Dal met rijst",
+  "Add item": "Onderdeel toevoegen",
+  "Eat it again": "Nog een keer eten",
+  "Daily targets": "Dagdoelen",
+  "Save targets": "Doelen opslaan",
+  "AI for photos": "AI voor foto's",
+  "Home Assistant's preferred AI Task": "Voorkeurs-AI-taak van Home Assistant",
+  "Pick one that can look at pictures, like Google Gemini.": "Kies er een die foto's kan bekijken, zoals Google Gemini.",
+  "Comments on meals": "Opmerkingen over maaltijden",
+  "A remark on your phone after each meal, in the house personality": "Een opmerking op je telefoon na elke maaltijd, in de stijl van het huis",
+  "Photos are deleted after {n} days; the numbers stay.": "Foto's worden na {n} dagen verwijderd; de cijfers blijven.",
+  "Calories": "Calorie\u00ebn",
+  "Protein": "Eiwit",
+  "Carbs": "Koolhydraten",
+  "Fat": "Vet",
+  "Fiber": "Vezels",
+  "Breakfast": "Ontbijt",
+  "Lunch": "Lunch",
+  "Dinner": "Avondeten",
+  "Snack": "Tussendoor",
 };
 // Server texts with numbers in them (progression advice and the like).
 const NL_RX = [
@@ -4234,6 +4294,637 @@ if (!window.customCards.some((c) => c.type === "workout-meds-card")) window.cust
  * Two tabs: Workout (logging) and Overview (charts, calendar, body), on a
  * side rail (bottom bar on phones), in the same look as the home dashboard.
  * ==================================================================== */
+/* ==========================================================================
+ * workout-food-card: meals with calories, protein, carbs, fat and fiber.
+ *   type: custom:workout-food-card
+ * A photo and/or a description goes to Home Assistant's AI Task (e.g. Gemini),
+ * which lists the items with amounts; you check them before saving.
+ * ======================================================================== */
+
+const FOOD_KEYS = ["kcal", "protein", "carbs", "fat", "fiber"];
+const FOOD_NAMES = { kcal: "Calories", protein: "Protein", carbs: "Carbs", fat: "Fat", fiber: "Fiber" };
+const SLOT_NAMES = { breakfast: "Breakfast", lunch: "Lunch", dinner: "Dinner", snack: "Snack" };
+const FOOD_PHOTOS = new Map();   // photo file name -> object URL (loaded with the login token)
+
+function slotNow() {
+  const h = new Date().getHours();
+  return h >= 4 && h < 11 ? "breakfast" : h >= 11 && h < 15 ? "lunch" : h >= 17 && h < 22 ? "dinner" : "snack";
+}
+
+/** Shrink a photo on the phone before upload (max 1280 px, JPEG). */
+async function shrinkPhoto(file) {
+  try {
+    const bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
+    const scale = Math.min(1, 1280 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement("canvas");
+    c.width = Math.round(bmp.width * scale);
+    c.height = Math.round(bmp.height * scale);
+    c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+    const blob = await new Promise((ok) => c.toBlob(ok, "image/jpeg", 0.82));
+    return blob || file;
+  } catch (e) {
+    return file;     // the server checks it's a picture
+  }
+}
+
+class WorkoutFoodCard extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this._dayIdx = 0;
+    this._form = null;      // meal being added or edited
+    this._open = null;      // meal id shown with its items
+    this._settings = false;
+    this._msg = "";
+    this._err = "";
+    loadFont();
+    this.shadowRoot.addEventListener("click", (e) => this._onClick(e));
+    this.shadowRoot.addEventListener("input", (e) => this._onInput(e));
+    this.shadowRoot.addEventListener("change", (e) => this._onChange(e));
+  }
+
+  setConfig(c) { this._config = c || {}; }
+  getCardSize() { return 8; }
+  getGridOptions() { return { columns: "full" }; }
+
+  connectedCallback() {
+    this._onStore = () => this._update();
+    WT.listeners.add(this._onStore);
+  }
+
+  disconnectedCallback() { WT.listeners.delete(this._onStore); }
+
+  set hass(hass) {
+    this._hass = hass;
+    WT.ensure(hass);
+    this._update();
+  }
+
+  _data() { return wtGet(this._hass, "food")?.attributes || null; }
+
+  _update() {
+    const st = wtGet(this._hass, "food");
+    const act = wtGet(this._hass, "activity");
+    const key = `${st?.last_updated || "-"}|${act?.state ?? "-"}|${WT.current()}|${WT_LANG.get()}`;
+    if (key === this._key) return;
+    this._key = key;
+    this._render();
+  }
+
+  async _do(service, data, ok) {
+    this._err = "";
+    try {
+      await wtCall(this._hass, service, data);
+      this._msg = ok || "";
+      this._render();
+      return true;
+    } catch (err) {
+      this._err = String(err?.message || err);
+      this._render();
+      return false;
+    }
+  }
+
+  // ---------------------------------------------------------------- photos
+  _photoUrl(name) {
+    if (!name) return null;
+    if (FOOD_PHOTOS.has(name)) return FOOD_PHOTOS.get(name);
+    FOOD_PHOTOS.set(name, null);
+    const prof = WT.current() || "me";
+    const url = `/api/workout_tracker/food_photo/${encodeURIComponent(prof)}/${name}`;
+    const get = this._hass.fetchWithAuth ? this._hass.fetchWithAuth(url) : fetch(url);
+    get.then((r) => (r.ok ? r.blob() : null)).then((b) => {
+      if (!b) return;
+      FOOD_PHOTOS.set(name, URL.createObjectURL(b));
+      this._key = null;
+      this._update();
+    }).catch(() => {});
+    return null;
+  }
+
+  async _upload(file) {
+    const f = this._form;
+    f.busy = L("Uploading the photo\u2026");
+    f.preview = URL.createObjectURL(file);
+    this._render();
+    try {
+      const blob = await shrinkPhoto(file);
+      const prof = WT.profile ? `?profile=${encodeURIComponent(WT.profile)}` : "";
+      const opts = { method: "POST", body: blob, headers: { "Content-Type": blob.type || "image/jpeg" } };
+      const url = `/api/workout_tracker/food_photo${prof}`;
+      const r = await (this._hass.fetchWithAuth ? this._hass.fetchWithAuth(url, opts) : fetch(url, opts));
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.message || r.statusText);
+      f.photo = j.photo;
+      FOOD_PHOTOS.set(j.photo, f.preview);
+      f.busy = "";
+      this._err = "";
+    } catch (err) {
+      f.busy = "";
+      f.photo = null;
+      f.preview = null;
+      this._err = L("Couldn't upload the photo: {e}", { e: err.message || err });
+    }
+    this._render();
+  }
+
+  // ---------------------------------------------------------------- events
+  _onChange(e) {
+    const t = e.target;
+    if (t.id === "f-photo" && t.files && t.files[0]) {
+      this._upload(t.files[0]);
+      t.value = "";
+      return;
+    }
+    if (t.id === "fs-ai") this._do("workout_food_settings", { ai: t.value });
+    this._onInput(e);
+  }
+
+  _onInput(e) {
+    const t = e.target;
+    const f = this._form;
+    if (f && t.dataset.f) f[t.dataset.f] = t.value;
+    if (f && t.dataset.i != null && t.dataset.k) {
+      const it = f.items[Number(t.dataset.i)];
+      if (!it) return;
+      it[t.dataset.k] = t.dataset.k === "name" || t.dataset.k === "amount" ? t.value : t.value.replace(",", ".");
+      const tot = this.shadowRoot.getElementById("f-total");
+      if (tot) tot.innerHTML = this._totalLine(f.items);
+    }
+  }
+
+  _onClick(e) {
+    const b = e.target.closest("[data-a]");
+    if (!b || b.disabled) return;
+    const a = b.dataset.a;
+    const f = this._form;
+    const d = this._data() || {};
+    switch (a) {
+      case "day-prev": this._dayIdx = Math.min(13, this._dayIdx + 1); this._render(); break;
+      case "day-next": this._dayIdx = Math.max(0, this._dayIdx - 1); this._render(); break;
+      case "dismiss": this._msg = ""; this._err = ""; this._render(); break;
+      case "add":
+        this._form = { step: "input", slot: this._dayIdx ? "dinner" : slotNow(), description: "", title: "", items: [], photo: null, preview: null };
+        this._err = "";
+        this._wtScrollsItself = true;
+        this._render();
+        this._scrollToForm();
+        break;
+      case "photo-pick": this.shadowRoot.getElementById("f-photo")?.click(); break;
+      case "photo-del": f.photo = null; f.preview = null; this._render(); break;
+      case "slot": f.slot = b.dataset.v; this._render(); break;
+      case "estimate": this._estimate(); break;
+      case "manual":
+        f.step = "items";
+        if (!f.items.length) f.items = [{ name: f.description || "", amount: "", kcal: "", protein: "", carbs: "", fat: "", fiber: "" }];
+        this._render();
+        break;
+      case "back": f.step = "input"; this._render(); break;
+      case "item-add":
+        f.items.push({ name: "", amount: "", kcal: "", protein: "", carbs: "", fat: "", fiber: "" });
+        this._render();
+        break;
+      case "item-del": f.items.splice(Number(b.dataset.i), 1); this._render(); break;
+      case "save": this._save(); break;
+      case "cancel": this._form = null; this._err = ""; this._render(); break;
+      case "open": this._open = this._open === Number(b.dataset.id) ? null : Number(b.dataset.id); this._render(); break;
+      case "edit": {
+        const m = this._mealById(Number(b.dataset.id));
+        if (!m) return;
+        this._form = { step: "items", meal_id: m.id, slot: m.slot, title: m.title, description: m.description,
+          items: m.items.map((x) => ({ ...x })), photo: m.photo, preview: null, edit: true };
+        this._wtScrollsItself = true;
+        this._render();
+        this._scrollToForm();
+        break;
+      }
+      case "delete":
+        if (confirm(L("Delete {m}?", { m: b.dataset.name }))) this._do("workout_food_delete", { meal_id: Number(b.dataset.id) }, L("Deleted."));
+        break;
+      case "repeat": {
+        const r = (d.recent || [])[Number(b.dataset.i)];
+        if (!r) return;
+        this._form = { step: "items", slot: this._dayIdx ? r.slot : slotNow(), title: r.title, description: r.description || "",
+          items: r.items.map((x) => ({ ...x })), photo: null, preview: null, source: "repeat" };
+        this._wtScrollsItself = true;
+        this._render();
+        this._scrollToForm();
+        break;
+      }
+      case "settings": this._settings = !this._settings; this._render(); break;
+      case "targets-save": {
+        const t = {};
+        this.shadowRoot.querySelectorAll("[data-t]").forEach((i) => { t[i.dataset.t] = Number(i.value.replace(",", ".")) || null; });
+        this._do("workout_food_settings", { targets: t }, L("Targets saved."));
+        break;
+      }
+      case "comments": this._do("workout_food_settings", { comments: !d.comments }); break;
+      default: break;
+    }
+  }
+
+  _scrollToForm() {
+    requestAnimationFrame(() => this.shadowRoot.querySelector(".fform")?.scrollIntoView({ block: "start", behavior: "smooth" }));
+  }
+
+  _mealById(id) {
+    for (const day of this._data()?.days || []) {
+      const m = day.meals.find((x) => x.id === id);
+      if (m) return m;
+    }
+    return null;
+  }
+
+  async _estimate() {
+    const f = this._form;
+    const desc = (this.shadowRoot.getElementById("f-desc")?.value || f.description || "").trim();
+    f.description = desc;
+    if (!f.photo && !desc) {
+      this._err = L("Add a photo or write what you ate.");
+      this._render();
+      return;
+    }
+    f.busy = f.photo ? L("Looking at your meal\u2026") : L("Working it out\u2026");
+    this._err = "";
+    this._render();
+    try {
+      const msg = { type: "workout_tracker/food_estimate", description: desc };
+      if (f.photo) msg.photo = f.photo;
+      if (WT.profile) msg.profile = WT.profile;
+      const r = await this._hass.callWS(msg);
+      f.items = r.items.map((x) => ({ ...x }));
+      f.title = f.title || r.title || "";
+      f.note = r.note || "";
+      f.source = f.photo ? "photo" : "text";
+      f.step = "items";
+    } catch (err) {
+      this._err = L("The AI couldn't estimate it: {e}", { e: err.message || err.code || err });
+    }
+    f.busy = "";
+    this._render();
+  }
+
+  async _save() {
+    const f = this._form;
+    this.shadowRoot.querySelectorAll("[data-f]").forEach((i) => { f[i.dataset.f] = i.value; });
+    const items = f.items.filter((x) => String(x.name || "").trim()).map((x) => {
+      const o = { name: String(x.name).trim(), amount: String(x.amount || "").trim() };
+      for (const k of FOOD_KEYS) o[k] = Number(String(x[k] ?? "").replace(",", ".")) || 0;
+      return o;
+    });
+    if (!items.length) {
+      this._err = L("Add at least one item with a name.");
+      this._render();
+      return;
+    }
+    const days = this._data()?.days || [];
+    const data = { items, title: f.title || "", description: f.description || "", slot: f.slot,
+      source: f.source || "manual" };
+    if (f.meal_id) data.meal_id = f.meal_id;
+    else {
+      if (f.photo) data.photo = f.photo;
+      if (this._dayIdx && days[this._dayIdx]) data.day = days[this._dayIdx].day;
+    }
+    const ok = await this._do("workout_food_save", data, f.meal_id ? L("Saved.") : L("Meal saved."));
+    if (ok) { this._form = null; this._render(); }
+  }
+
+  // ---------------------------------------------------------------- render
+  _flash() {
+    if (!this._msg && !this._err) return "";
+    return `<div class="flash ${this._err ? "err" : ""}" role="status"><span>${esc(this._err || this._msg)}</span>
+      <button class="x" data-a="dismiss" aria-label="${L("Dismiss")}">\u00d7</button></div>`;
+  }
+
+  _totalLine(items) {
+    const t = Object.fromEntries(FOOD_KEYS.map((k) => [k, items.reduce((s, x) => s + (Number(String(x[k] ?? "").replace(",", ".")) || 0), 0)]));
+    return `<b>${num(Math.round(t.kcal))} kcal</b> \u00b7 ${L("P")} ${num(Math.round(t.protein))} g \u00b7 ${L("C")} ${num(Math.round(t.carbs))} g \u00b7 ${L("F")} ${num(Math.round(t.fat))} g \u00b7 ${L("Fib")} ${num(Math.round(t.fiber))} g`;
+  }
+
+  _day(d) {
+    const days = d.days || [];
+    const idx = Math.min(this._dayIdx, days.length - 1);
+    const view = days[idx] || { day: localISO(0), meals: [], totals: { kcal: 0, protein: 0, carbs: 0, fat: 0, fiber: 0 } };
+    const isToday = idx === 0;
+    const label = isToday ? L("Today") : idx === 1 ? L("Yesterday") : fmtDayLong(view.day);
+    const t = view.totals;
+    const tg = d.targets || {};
+    // calories ring
+    const pct = tg.kcal ? Math.min(1, t.kcal / tg.kcal) : 0;
+    const over = tg.kcal && t.kcal > tg.kcal;
+    const R = 52, C = 2 * Math.PI * R;
+    const ring = `<svg class="ring" viewBox="0 0 120 120" aria-hidden="true">
+        <circle cx="60" cy="60" r="${R}" class="ring-bg"/>
+        <circle cx="60" cy="60" r="${R}" class="ring-fg ${over ? "over" : ""}" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - pct)}" transform="rotate(-90 60 60)"/>
+      </svg>`;
+    const act = isToday ? wtGet(this._hass, "activity")?.attributes : null;
+    const burned = act ? (act.watch_kcal ?? act.kcal?.total ?? null) : null;
+    const left = tg.kcal ? Math.round(tg.kcal - t.kcal + (burned || 0)) : null;
+    const bars = ["protein", "carbs", "fat", "fiber"].map((k) => {
+      const v = t[k], g = tg[k];
+      const p = g ? Math.min(100, (v / g) * 100) : 0;
+      return `<div class="nbar ${k}">
+        <div class="nb-top"><span>${L(FOOD_NAMES[k])}</span><b>${num(Math.round(v))}${g ? `<small> / ${num(g)} g</small>` : "<small> g</small>"}</b></div>
+        <div class="nb-track"><i style="width:${g ? p : 0}%"></i></div></div>`;
+    }).join("");
+    const slots = Object.keys(SLOT_NAMES).map((s) => {
+      const meals = view.meals.filter((m) => m.slot === s);
+      if (!meals.length) return "";
+      return `<h3>${L(SLOT_NAMES[s])} <span>${num(Math.round(meals.reduce((x, m) => x + m.kcal, 0)))} kcal</span></h3>
+        <ul class="meals">${meals.map((m) => this._meal(m)).join("")}</ul>`;
+    }).join("");
+    return `<div class="thead">
+        <div class="dnav"><button data-a="day-prev" ${idx >= days.length - 1 ? "disabled" : ""} aria-label="${L("Previous day")}">\u2039</button>
+          <h2>${esc(label)}</h2>
+          <button data-a="day-next" ${isToday ? "disabled" : ""} aria-label="${L("Next day")}">\u203a</button></div>
+        <button class="btn solid" data-a="add">+ ${L("Meal")}</button></div>
+      ${this._flash()}
+      <div class="sum">
+        <div class="ringbox">${ring}<div class="ring-txt"><b>${num(Math.round(t.kcal))}</b><span>${tg.kcal ? L("of {t} kcal", { t: num(tg.kcal) }) : "kcal"}</span></div></div>
+        <div class="sum-side">
+          ${left != null ? `<p class="left ${left < 0 ? "neg" : ""}"><b>${num(Math.abs(left))}</b> ${left < 0 ? L("kcal over") : L("kcal left")}</p>` : `<p class="hint small">${L("Set a calorie target in Settings to see what's left.")}</p>`}
+          ${burned ? `<p class="hint small">${L("Includes {k} kcal burned by moving today.", { k: num(Math.round(burned)) })}</p>` : ""}
+          <div class="nbars">${bars}</div>
+        </div>
+      </div>
+      ${slots || `<p class="hint">${isToday ? L("Nothing logged yet today. Tap + Meal and take a photo.") : L("Nothing logged that day.")}</p>`}
+      ${this._week(d)}`;
+  }
+
+  _meal(m) {
+    const url = this._photoUrl(m.photo);
+    const open = this._open === m.id;
+    const time = (m.ts || "").slice(11, 16);
+    return `<li class="meal ${open ? "open" : ""}">
+      <button class="mrow" data-a="open" data-id="${m.id}" aria-expanded="${open}">
+        ${m.photo ? `<span class="thumb">${url ? `<img src="${url}" alt="">` : ""}</span>` : `<span class="thumb none">\u{1F37D}</span>`}
+        <span class="mtxt"><b>${esc(m.title)}</b><small>${esc(time)} \u00b7 ${L("P")} ${num(Math.round(m.protein))} \u00b7 ${L("C")} ${num(Math.round(m.carbs))} \u00b7 ${L("F")} ${num(Math.round(m.fat))} \u00b7 ${L("Fib")} ${num(Math.round(m.fiber))}</small>
+          ${m.comment ? `<em>${esc(m.comment)}</em>` : ""}</span>
+        <span class="mk">${num(Math.round(m.kcal))}<small>kcal</small></span>
+      </button>
+      ${open ? `<div class="mdet">
+        ${url ? `<img class="big" src="${url}" alt="${esc(m.title)}">` : ""}
+        ${m.description ? `<p class="hint small">\u201c${esc(m.description)}\u201d</p>` : ""}
+        <table class="items"><tbody>${m.items.map((x) => `<tr><td>${esc(x.name)}${x.amount ? `<small>${esc(x.amount)}</small>` : ""}</td>
+          <td>${num(Math.round(x.kcal))} kcal</td><td>${num(x.protein)} \u00b7 ${num(x.carbs)} \u00b7 ${num(x.fat)} \u00b7 ${num(x.fiber)}</td></tr>`).join("")}</tbody></table>
+        <p class="hint small">${L("Grams of protein \u00b7 carbs \u00b7 fat \u00b7 fiber")}</p>
+        <div class="erow"><button class="btn" data-a="edit" data-id="${m.id}">${L("Edit")}</button>
+          <button class="link quiet" data-a="delete" data-id="${m.id}" data-name="${esc(m.title)}">${L("Delete")}</button></div>
+      </div>` : ""}
+    </li>`;
+  }
+
+  _week(d) {
+    const days = (d.days || []).slice(0, 7).reverse();
+    if (!days.some((x) => x.meals.length)) return "";
+    const tg = d.targets?.kcal;
+    const max = Math.max(tg || 0, ...days.map((x) => x.totals.kcal)) || 1;
+    const bars = days.map((x) => {
+      const h = Math.round((x.totals.kcal / max) * 100);
+      const dd = pd(x.day);
+      return `<li title="${esc(fmtDayLong(x.day))}: ${num(Math.round(x.totals.kcal))} kcal">
+        <span class="wb"><i class="${tg && x.totals.kcal > tg ? "over" : ""}" style="height:${x.meals.length ? Math.max(3, h) : 0}%"></i></span>
+        <small>${dow((dd.getDay() + 6) % 7)}</small></li>`;
+    }).join("");
+    const line = tg ? `<span class="tline" style="bottom:calc(18px + ${(tg / max) * 70}px)"></span>` : "";
+    return `<div class="week">
+      <h3>${L("Last 7 days")}${d.avg7 ? ` <span>${L("about {k} kcal and {p} g protein a day", { k: num(d.avg7.kcal), p: num(d.avg7.protein) })}</span>` : ""}</h3>
+      <ol class="wbars">${bars}${line}</ol></div>`;
+  }
+
+  _formHtml() {
+    const f = this._form;
+    const seg = (v) => `<button class="${f.slot === v ? "sel" : ""}" data-a="slot" data-v="${v}">${L(SLOT_NAMES[v])}</button>`;
+    const slotRow = `<div class="seg slots">${Object.keys(SLOT_NAMES).map(seg).join("")}</div>`;
+    if (f.step === "input") {
+      const prev = f.preview || this._photoUrl(f.photo);
+      const ready = this._data()?.ai_ready;
+      return `<div class="fform">
+        <h2>${L("Add a meal")}</h2>
+        ${slotRow}
+        <input id="f-photo" type="file" accept="image/*" hidden>
+        ${prev ? `<div class="pv"><img src="${prev}" alt=""><button class="x" data-a="photo-del" aria-label="${L("Remove photo")}">\u00d7</button></div>`
+          : `<button class="photo-btn" data-a="photo-pick"><span>\u{1F4F7}</span>${L("Take or choose a photo")}</button>`}
+        <label class="fl">${L("What's in it?")}
+          <textarea id="f-desc" data-f="description" rows="2" placeholder="${L("e.g. 2 rotis, dal, rice cooked in ghee")}">${esc(f.description || "")}</textarea></label>
+        <p class="hint small">${L("A few words help a lot: amounts, oil or butter, sauces. The AI can't see those well.")}</p>
+        ${f.busy ? `<p class="busy"><i></i>${esc(f.busy)}</p>` : `<div class="erow">
+          <button class="btn solid" data-a="estimate" ${ready ? "" : "disabled"}>${L("Estimate with AI")}</button>
+          <button class="link" data-a="manual">${L("Enter it myself")}</button>
+          <button class="link quiet" data-a="cancel">${L("Cancel")}</button></div>`}
+        ${ready ? "" : `<p class="hint small">${L("No AI Task found in Home Assistant. Add one (e.g. Google Gemini) to estimate from photos.")}</p>`}
+      </div>`;
+    }
+    const prev = f.preview || this._photoUrl(f.photo);
+    const rows = f.items.map((x, i) => `<li class="irow">
+        <div class="i-top"><input data-i="${i}" data-k="name" value="${esc(x.name)}" placeholder="${L("Food")}" aria-label="${L("Food")}">
+          <input class="amt" data-i="${i}" data-k="amount" value="${esc(x.amount || "")}" placeholder="${L("Amount")}" aria-label="${L("Amount")}">
+          <button class="x" data-a="item-del" data-i="${i}" aria-label="${L("Remove")}">\u00d7</button></div>
+        <div class="i-nums">${FOOD_KEYS.map((k) => `<label><span>${k === "kcal" ? "kcal" : L(FOOD_NAMES[k])}</span>
+          <input data-i="${i}" data-k="${k}" inputmode="decimal" value="${esc(num(x[k]))}" aria-label="${L(FOOD_NAMES[k])}"></label>`).join("")}</div>
+      </li>`).join("");
+    return `<div class="fform">
+      <h2>${f.edit ? L("Edit meal") : L("Check and save")}</h2>
+      ${prev ? `<img class="pvs" src="${prev}" alt="">` : ""}
+      ${f.note ? `<p class="note">${esc(f.note)}</p>` : ""}
+      ${f.source === "photo" || f.source === "text" ? `<p class="hint small">${L("AI estimates tend to be low. Check the amounts, especially oil, butter and sauces.")}</p>` : ""}
+      <label class="fl">${L("Name")}<input data-f="title" value="${esc(f.title || "")}" placeholder="${L("e.g. Dal rice")}"></label>
+      ${slotRow}
+      <ul class="iedit">${rows}</ul>
+      <button class="link" data-a="item-add">+ ${L("Add item")}</button>
+      <p class="ftot" id="f-total">${this._totalLine(f.items)}</p>
+      <div class="erow">
+        <button class="btn solid" data-a="save">${L("Save")}</button>
+        ${!f.edit && f.source !== "repeat" ? `<button class="link" data-a="back">${L("Back")}</button>` : ""}
+        <button class="link quiet" data-a="cancel">${L("Cancel")}</button></div>
+    </div>`;
+  }
+
+  _recent(d) {
+    if (!(d.recent || []).length) return "";
+    return `<h2>${L("Eat it again")}</h2>
+      <ul class="recent">${d.recent.map((r, i) => `<li><span><b>${esc(r.title)}</b><small>${num(Math.round(r.kcal))} kcal</small></span>
+        <button class="btn" data-a="repeat" data-i="${i}">${L("Add")}</button></li>`).join("")}</ul>`;
+  }
+
+  _settingsHtml(d) {
+    const tg = d.targets || {};
+    const ais = Object.keys(this._hass?.states || {}).filter((e) => e.startsWith("ai_task."));
+    if (d.ai && !ais.includes(d.ai)) ais.unshift(d.ai);
+    return `<button class="shead" data-a="settings" aria-expanded="${this._settings}"><h2>${L("Settings")}</h2><span>${this._settings ? "\u2212" : "+"}</span></button>
+      ${this._settings ? `<div class="sbody">
+        <p class="lbl">${L("Daily targets")}</p>
+        <div class="tgrid">${FOOD_KEYS.map((k) => `<label><span>${L(FOOD_NAMES[k])}${k === "kcal" ? "" : " (g)"}</span>
+          <input data-t="${k}" inputmode="decimal" value="${esc(num(tg[k] || ""))}" placeholder="\u2013"></label>`).join("")}</div>
+        <button class="btn" data-a="targets-save">${L("Save targets")}</button>
+        <label class="fl">${L("AI for photos")}<select id="fs-ai">
+          <option value="" ${!d.ai ? "selected" : ""}>${L("Home Assistant's preferred AI Task")}</option>
+          ${ais.map((e) => `<option value="${esc(e)}" ${d.ai === e ? "selected" : ""}>${esc(this._hass.states[e]?.attributes?.friendly_name || e)}</option>`).join("")}
+        </select></label>
+        <p class="hint small">${L("Pick one that can look at pictures, like Google Gemini.")}</p>
+        <button class="rest-sw" data-a="comments" role="switch" aria-checked="${!!d.comments}">
+          <span><b>${L("Comments on meals")}</b><small>${L("A remark on your phone after each meal, in the house personality")}</small></span>
+          <i class="sw ${d.comments ? "on" : ""}"></i></button>
+        <p class="hint small">${L("Photos are deleted after {n} days; the numbers stay.", { n: d.photo_days || 90 })}</p>
+      </div>` : ""}`;
+  }
+
+  _render() {
+    if (!this._hass) return;
+    const d = this._data();
+    if (!d) {
+      wtBody(this, CSS + FOOD_CSS).innerHTML = `<div class="wc"><div class="card"><p class="hint">${
+        WT.integration(this._hass) ? L("Loading\u2026") : "Food tracking needs the Workout Tracker integration."}</p></div></div>`;
+      return;
+    }
+    wtBody(this, CSS + FOOD_CSS).innerHTML = `<div class="wc"><div class="mcols">
+      <div class="card">${this._day(d)}</div>
+      <div class="mside">
+        ${this._form ? `<div class="card">${this._formHtml()}</div>` : ""}
+        ${(d.recent || []).length && !this._form ? `<div class="card">${this._recent(d)}</div>` : ""}
+        <div class="card">${this._settingsHtml(d)}</div>
+      </div>
+    </div></div>`;
+  }
+}
+
+const FOOD_CSS = `
+.mcols { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+.mside { display: grid; gap: 16px; min-width: 0; }
+@container (min-width: 880px) { .mcols { grid-template-columns: minmax(340px, 1.1fr) minmax(340px, 1fr); } }
+.card { padding-bottom: 16px; }
+.thead { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+h2 { margin: 0; font: 600 22px/1.2 var(--display); letter-spacing: -.01em; }
+h3 { display: flex; justify-content: space-between; margin: 18px 0 8px; font-size: 13px; font-weight: 500; color: var(--muted); }
+h3 span { font-weight: 400; }
+.dnav { display: flex; align-items: center; gap: 6px; }
+.dnav button { width: 34px; height: 34px; border-radius: 10px; border: 0; background: var(--surface-2); color: var(--text); font-size: 20px; }
+.dnav button:disabled { opacity: .3; }
+.btn { height: 38px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface-2); color: var(--text); font-weight: 600; white-space: nowrap; flex: none; }
+.btn.solid { background: var(--lamp); border-color: var(--lamp); color: #1b1406; }
+.btn:disabled { opacity: .45; }
+.flash { display: flex; justify-content: space-between; gap: 10px; align-items: center; margin: 0 0 12px; padding: 10px 12px;
+  border-radius: 12px; background: rgba(92,200,180,.14); font-size: 14px; }
+.flash.err { background: rgba(240,96,90,.16); }
+.x { border: 0; background: none; color: var(--muted); font-size: 20px; line-height: 1; padding: 0 4px; }
+.hint.small, .small { font-size: 13px; }
+.sum { display: grid; grid-template-columns: 132px 1fr; gap: 16px; align-items: center; }
+.ringbox { position: relative; width: 132px; height: 132px; }
+.ring { width: 100%; height: 100%; }
+.ring-bg { fill: none; stroke: var(--surface-2); stroke-width: 11; }
+.ring-fg { fill: none; stroke: var(--lamp); stroke-width: 11; stroke-linecap: round; transition: stroke-dashoffset .4s; }
+.ring-fg.over { stroke: var(--guest, #f0605a); }
+.ring-txt { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.ring-txt b { font: 600 30px/1 var(--display); letter-spacing: -.02em; }
+.ring-txt span { font-size: 12px; color: var(--muted); margin-top: 4px; }
+.sum-side { min-width: 0; }
+.left { margin: 0 0 2px; font-size: 14px; color: var(--muted); }
+.left b { font: 600 20px/1 var(--display); color: var(--presence); }
+.left.neg b { color: var(--guest, #f0605a); }
+.nbars { display: grid; gap: 8px; margin-top: 10px; }
+.nb-top { display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); margin-bottom: 3px; }
+.nb-top b { color: var(--text); font-weight: 600; }
+.nb-top small { color: var(--muted); font-weight: 400; }
+.nb-track { height: 6px; border-radius: 3px; background: var(--surface-2); overflow: hidden; }
+.nb-track i { display: block; height: 100%; border-radius: 3px; background: var(--lamp); }
+.nbar.protein .nb-track i { background: var(--presence); }
+.nbar.carbs .nb-track i { background: #7aa7ff; }
+.nbar.fat .nb-track i { background: #e39a5b; }
+.nbar.fiber .nb-track i { background: #9bd27a; }
+.meals { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.meal { border-radius: var(--r-md); background: var(--surface-2); overflow: hidden; }
+.mrow { display: grid; grid-template-columns: 48px 1fr auto; gap: 12px; align-items: center; width: 100%; padding: 8px 12px 8px 8px;
+  border: 0; background: none; color: var(--text); text-align: left; font: inherit; }
+.thumb { width: 48px; height: 48px; border-radius: 10px; overflow: hidden; background: var(--surface); display: flex; align-items: center; justify-content: center; font-size: 22px; }
+.thumb img { width: 100%; height: 100%; object-fit: cover; }
+.mtxt { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.mtxt b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mtxt small { color: var(--muted); font-size: 12px; }
+.mtxt em { color: var(--lamp); font-size: 13px; font-style: normal; }
+.mk { font: 600 18px/1 var(--display); text-align: right; }
+.mk small { display: block; font: 400 11px var(--body, inherit); color: var(--muted); margin-top: 2px; }
+.mdet { padding: 0 12px 12px; }
+.mdet .big { width: 100%; max-height: 320px; object-fit: cover; border-radius: 12px; margin: 4px 0 8px; }
+.items { width: 100%; border-collapse: collapse; font-size: 14px; }
+.items td { padding: 6px 0; border-top: 1px solid var(--line); vertical-align: top; }
+.items td:nth-child(2) { text-align: right; white-space: nowrap; padding-left: 8px; }
+.items td:nth-child(3) { text-align: right; white-space: nowrap; color: var(--muted); padding-left: 10px; font-size: 13px; }
+.items small { display: block; color: var(--muted); font-size: 12px; }
+.erow { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-top: 12px; }
+.week { margin-top: 6px; }
+.wbars { position: relative; list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; height: 88px; align-items: end; }
+.wbars li { display: flex; flex-direction: column; align-items: center; gap: 4px; height: 100%; justify-content: flex-end; }
+.wb { width: 100%; max-width: 30px; height: 70px; display: flex; align-items: flex-end; }
+.wb i { width: 100%; border-radius: 5px 5px 2px 2px; background: var(--lamp); opacity: .85; }
+.wb i.over { background: var(--guest, #f0605a); }
+.wbars small { font-size: 11px; color: var(--muted); }
+.tline { position: absolute; left: 0; right: 0; border-top: 1px dashed var(--muted); opacity: .6; pointer-events: none; }
+.fform h2 { margin-bottom: 12px; }
+.fform .fl + .seg { margin-top: 12px; }
+.seg { display: flex; gap: 4px; padding: 3px; border-radius: 12px; background: var(--surface-2); margin: 0 0 12px; }
+.seg button { flex: 1; height: 34px; border: 0; border-radius: 9px; background: none; color: var(--muted); font: inherit; font-size: 14px; }
+.seg button.sel { background: var(--surface); color: var(--text); font-weight: 600; }
+.photo-btn { width: 100%; height: 120px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+  border: 1px dashed #3b4657; border-radius: var(--r-md); background: var(--surface-2); color: var(--text); font: inherit; font-size: 15px; }
+.photo-btn span { font-size: 30px; }
+.pv { position: relative; }
+.pv img { width: 100%; max-height: 280px; object-fit: cover; border-radius: var(--r-md); display: block; }
+.pv .x { position: absolute; top: 8px; right: 8px; width: 32px; height: 32px; border-radius: 50%; background: rgba(0,0,0,.55); color: #fff; }
+.pvs { width: 100%; max-height: 160px; object-fit: cover; border-radius: 12px; margin-bottom: 10px; }
+.fl { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; font-size: 13px; color: var(--muted); }
+.fl textarea, .fl input, .fl select, .irow input, .tgrid input { font: inherit; font-size: 15px; color: var(--text); background: var(--surface-2);
+  border: 1px solid var(--line); border-radius: 10px; padding: 9px 10px; min-width: 0; width: 100%; box-sizing: border-box; }
+.fl textarea { resize: vertical; }
+.busy { display: flex; align-items: center; gap: 10px; margin-top: 14px; color: var(--muted); }
+.busy i { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--lamp); animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.note { margin: 0 0 6px; padding: 8px 10px; border-radius: 10px; background: var(--lamp-soft, rgba(242,181,68,.12)); font-size: 13px; }
+.iedit { list-style: none; margin: 12px 0 6px; padding: 0; display: grid; gap: 10px; }
+.irow { padding: 10px; border-radius: 12px; background: var(--surface-2); }
+.irow input { background: var(--surface); }
+.i-top { display: grid; grid-template-columns: 1fr auto; gap: 6px; align-items: center; }
+.i-top .amt { grid-column: 1 / 2; grid-row: 2; font-size: 14px; color: var(--muted); }
+.i-nums { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-top: 6px; }
+.i-nums label { display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: var(--muted); min-width: 0; }
+.i-nums input { padding: 7px 6px; text-align: center; }
+.ftot { margin: 10px 0 0; font-size: 14px; color: var(--muted); }
+.ftot b { color: var(--text); }
+.recent { list-style: none; margin: 10px 0 0; padding: 0; }
+.recent li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 0; }
+.recent li + li { border-top: 1px solid var(--line); }
+.recent span { display: flex; flex-direction: column; min-width: 0; }
+.recent b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recent small { color: var(--muted); font-size: 12px; }
+.shead { display: flex; justify-content: space-between; align-items: center; width: 100%; border: 0; background: none; color: var(--text); padding: 0; font: inherit; }
+.shead span { font-size: 22px; color: var(--muted); }
+.sbody { margin-top: 10px; }
+.lbl { margin: 0 0 6px; font-size: 13px; color: var(--muted); }
+.tgrid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-bottom: 10px; }
+.tgrid label { display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: var(--muted); min-width: 0; }
+.tgrid input { text-align: center; padding: 8px 4px; }
+.rest-sw { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; text-align: left; margin-top: 14px;
+  padding: 10px 12px; border-radius: var(--r-sm); border: 0; background: var(--surface-2); color: var(--text); font: inherit; }
+.rest-sw span { display: flex; flex-direction: column; gap: 2px; }
+.rest-sw b { font-weight: 500; font-size: 15px; }
+.rest-sw small { color: var(--muted); font-size: 12px; }
+.sw { flex: none; position: relative; width: 44px; height: 26px; border-radius: 13px; background: #3a4456; }
+.sw::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; transition: transform .15s; }
+.sw.on { background: var(--lamp); }
+.sw.on::after { transform: translateX(18px); }
+@container (max-width: 420px) {
+  .sum { grid-template-columns: 112px 1fr; gap: 12px; }
+  .ringbox { width: 112px; height: 112px; }
+  .ring-txt b { font-size: 26px; }
+}
+`;
+
+if (!customElements.get("workout-food-card")) customElements.define("workout-food-card", WorkoutFoodCard);
+if (!window.customCards.some((c) => c.type === "workout-food-card")) window.customCards.push({
+  type: "workout-food-card",
+  name: "Workout food",
+  description: "Meals from a photo and a description: calories, protein, carbs, fat and fiber.",
+});
+
 const PANEL_CSS = `
 :host {
   --bg: #141a22; --surface: #1c2430; --surface-2: #232d3b; --line: #2a3442;
@@ -4268,6 +4959,7 @@ main { padding: 22px 32px 40px; min-width: 0; }
 .page.workout { max-width: 1240px; }
 .page.overview { max-width: 1240px; }
 .page.meds { max-width: 1240px; }
+.page.food { max-width: 1240px; }
 [hidden] { display: none !important; }
 .ver { margin: 28px 0 0; color: var(--faint); font-size: 12px; text-align: center; }
 .ver { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 6px 18px; }
@@ -4294,7 +4986,7 @@ class WorkoutTrackerPanel extends HTMLElement {
     try { tab = localStorage.getItem("workout-tracker-tab") || "workout"; } catch (e) { /* storage blocked */ }
     const fromUrl = new URLSearchParams(location.search).get("tab");   // e.g. a reminder opened /workout?tab=meds
     if (fromUrl) tab = fromUrl;
-    this._tab = ["overview", "meds"].includes(tab) ? tab : "workout";
+    this._tab = ["overview", "meds", "food"].includes(tab) ? tab : "workout";
   }
 
   set hass(hass) {
@@ -4308,6 +5000,7 @@ class WorkoutTrackerPanel extends HTMLElement {
     this._workout.hass = hass;
     this._overview.hass = hass;
     this._meds.hass = hass;
+    this._food.hass = hass;
   }
 
   set narrow(narrow) {
@@ -4326,6 +5019,7 @@ class WorkoutTrackerPanel extends HTMLElement {
           <span class="logo" aria-hidden="true"><ha-icon icon="mdi:dumbbell"></ha-icon></span>
           <button role="tab" data-tab="workout"><ha-icon icon="mdi:weight-lifter"></ha-icon><span data-l="Workout">${L("Workout")}</span></button>
           <button role="tab" data-tab="overview"><ha-icon icon="mdi:chart-timeline-variant"></ha-icon><span data-l="Overview">${L("Overview")}</span></button>
+          <button role="tab" data-tab="food"><ha-icon icon="mdi:food-apple"></ha-icon><span data-l="Food">${L("Food")}</span></button>
           <button role="tab" data-tab="meds"><ha-icon icon="mdi:pill"></ha-icon><span data-l="Meds">${L("Meds")}</span></button>
         </nav>
         <main>
@@ -4337,6 +5031,7 @@ class WorkoutTrackerPanel extends HTMLElement {
           </header>
           <div class="page workout" id="p-workout"></div>
           <div class="page overview" id="p-overview"></div>
+          <div class="page food" id="p-food"></div>
           <div class="page meds" id="p-meds"></div>
           <footer class="ver"><span>Workout Tracker ${WT_VERSION}</span>
             <label><span data-l="Language">${L("Language")}</span> <select id="lang">
@@ -4356,6 +5051,9 @@ class WorkoutTrackerPanel extends HTMLElement {
     this._meds = document.createElement("workout-meds-card");
     this._meds.setConfig({});
     this.shadowRoot.getElementById("p-meds").appendChild(this._meds);
+    this._food = document.createElement("workout-food-card");
+    this._food.setConfig({});
+    this.shadowRoot.getElementById("p-food").appendChild(this._food);
     this.shadowRoot.querySelector(".tabs").addEventListener("click", (e) => {
       const b = e.target.closest("[data-tab]");
       if (b) this._show(b.dataset.tab);
@@ -4420,7 +5118,8 @@ class WorkoutTrackerPanel extends HTMLElement {
     this.shadowRoot.getElementById("p-workout").hidden = tab !== "workout";
     this.shadowRoot.getElementById("p-overview").hidden = tab !== "overview";
     this.shadowRoot.getElementById("p-meds").hidden = tab !== "meds";
-    this.shadowRoot.getElementById("title").textContent = L({ overview: "Overview", meds: "Medication" }[tab] || "Workout");
+    this.shadowRoot.getElementById("p-food").hidden = tab !== "food";
+    this.shadowRoot.getElementById("title").textContent = L({ overview: "Overview", meds: "Medication", food: "Food" }[tab] || "Workout");
     const d = new Date();
     this.shadowRoot.getElementById("date").textContent =
       `${dow((d.getDay() + 6) % 7)} ${d.getDate()} ${mon(d.getMonth())}`;

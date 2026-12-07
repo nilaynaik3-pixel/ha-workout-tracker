@@ -60,6 +60,15 @@ Home Assistant.
 - **English and Dutch**: follows your Home Assistant language, or pick one
   at the bottom of the page. Phone and Echo messages use Home Assistant's
   language. Exercise names stay in English.
+- **Food** (Food tab): take a photo of your meal and add a few words ("2
+  rotis, dal, rice with ghee"). Home Assistant's AI Task (e.g. Google
+  Gemini) lists the items with calories, protein, carbs, fat and fiber; you
+  check and correct them, then save. Or type it in yourself, or eat a recent
+  meal again in one tap. Daily totals against your own targets, what's left
+  after the calories you burned moving, the last 7 days, and an optional
+  remark on your phone in the house personality (Rocky, Roaster or Butler
+  if you have `script.say`). Photos are deleted after 90 days; the numbers
+  stay.
 - **Medication and supplements** (Meds tab): schedules like recurring
   meetings (daily every N days, weekly on chosen days, one or more times a
   day, start and end date, or as needed), reminders on your phone with
@@ -166,6 +175,19 @@ a normal announcement. Turn the Echo off per medicine in its settings.
 
 Each person has their own medicines, reminders go to their own phone.
 
+## Food and the AI
+
+Photo estimates use Home Assistant's AI Task. Add one that can look at
+pictures, for example **Settings > Devices & services > Add integration >
+Google Generative AI** (free tier is enough), then pick it under **Food >
+Settings > AI for photos**. Without an AI Task you can still enter meals
+yourself. Photos are stored in Home Assistant's media folder
+(`/media/workout_tracker/`) and only sent to the AI you picked.
+
+Photo estimates are a starting point: studies find these apps miss about a
+third of the calories, mostly oil, butter and sauces. A short description
+and a quick check of the amounts make a big difference.
+
 ## Using the cards on a dashboard
 
 The page is built from two cards you can also put on any dashboard:
@@ -180,6 +202,10 @@ type: custom:workout-overview-card
 
 ```yaml
 type: custom:workout-meds-card
+```
+
+```yaml
+type: custom:workout-food-card
 ```
 
 ## Your data
