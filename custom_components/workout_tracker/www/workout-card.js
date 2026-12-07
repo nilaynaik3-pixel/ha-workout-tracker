@@ -21,7 +21,7 @@ const ACTIONS = {
   start: { cls: "new", verb: (w) => (w ? L("Start around {w} kg", { w }) : L("Find your weight")) },
 };
 const RPES = [6, 7, 7.5, 8, 8.5, 9, 9.5, 10];
-const WT_VERSION = "1.8.0";
+const WT_VERSION = "1.8.1";
 const REST_CHOICES = [30, 45, 60, 90, 120, 150, 180, 240, 300];
 /** "1:30", "90" or "1.5m" -> seconds (null if it can't be read). */
 function parseRest(v) {
@@ -641,6 +641,7 @@ const NL = {
   "The AI couldn't estimate it: {e}": "De AI kon het niet schatten: {e}",
   "Add at least one item with a name.": "Voeg minstens \u00e9\u00e9n onderdeel met een naam toe.",
   "Meal saved.": "Maaltijd opgeslagen.",
+  "Automatic: {n}": "Automatisch: {n}",
   "Last 7 days": "Afgelopen 7 dagen",
   "P": "E",
   "C": "K",
@@ -4367,6 +4368,15 @@ class WorkoutFoodCard extends HTMLElement {
     const act = wtGet(this._hass, "activity");
     const key = `${st?.last_updated || "-"}|${act?.state ?? "-"}|${WT.current()}|${WT_LANG.get()}`;
     if (key === this._key) return;
+    if (this._prof !== undefined && this._prof !== WT.current()) {
+      // another person: start fresh (a photo belongs to the person it was taken for)
+      this._form = null;
+      this._open = null;
+      this._err = "";
+      this._msg = "";
+      this._dayIdx = 0;
+    }
+    this._prof = WT.current();
     this._key = key;
     this._render();
   }
@@ -4758,7 +4768,7 @@ class WorkoutFoodCard extends HTMLElement {
           <input data-t="${k}" inputmode="decimal" value="${esc(num(tg[k] || ""))}" placeholder="\u2013"></label>`).join("")}</div>
         <button class="btn" data-a="targets-save">${L("Save targets")}</button>
         <label class="fl">${L("AI for photos")}<select id="fs-ai">
-          <option value="" ${!d.ai ? "selected" : ""}>${L("Home Assistant's preferred AI Task")}</option>
+          <option value="" ${!d.ai ? "selected" : ""}>${d.ai_auto ? L("Automatic: {n}", { n: this._hass.states[d.ai_auto]?.attributes?.friendly_name || d.ai_auto }) : L("Home Assistant's preferred AI Task")}</option>
           ${ais.map((e) => `<option value="${esc(e)}" ${d.ai === e ? "selected" : ""}>${esc(this._hass.states[e]?.attributes?.friendly_name || e)}</option>`).join("")}
         </select></label>
         <p class="hint small">${L("Pick one that can look at pictures, like Google Gemini.")}</p>

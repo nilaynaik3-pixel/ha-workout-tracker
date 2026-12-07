@@ -298,7 +298,18 @@ class FoodMixin:
 
     @property
     def food_ai(self):
-        return self.prefs.get("food_ai") or None
+        """The AI Task for photos: the one picked, else one that can see pictures."""
+        return self.prefs.get("food_ai") or self.food_ai_auto
+
+    @property
+    def food_ai_auto(self):
+        fn = getattr(self.host, "entity_ids", None)
+        ids = sorted(fn("ai_task")) if fn else []
+        for word in ("gemini", "google", "openai", "gpt", "claude", "anthropic"):
+            hit = next((e for e in ids if word in e.lower()), None)
+            if hit:
+                return hit
+        return None
 
     @property
     def food_comments(self):
@@ -316,7 +327,8 @@ class FoodMixin:
 
     async def food_part_data(self):
         o = await self.run(food_part, self.db, self.food_targets)
-        o["ai"] = self.food_ai
+        o["ai"] = self.prefs.get("food_ai") or None
+        o["ai_auto"] = self.food_ai_auto
         o["comments"] = self.food_comments
         o["ai_ready"] = bool(self.host.has_service("ai_task", "generate_data"))
         return o

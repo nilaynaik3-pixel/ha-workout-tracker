@@ -134,6 +134,15 @@ class FoodTrackerTest(unittest.TestCase):
         run(t.food_delete(mid))
         self.assertFalse(os.path.exists(t.photo_path(name)))
 
+    def test_ai_picked_automatically(self):
+        t = self.make([json.dumps({"items": ITEMS[:1]})])
+        self.host.entity_ids = lambda d: ["ai_task.house_voice_writer", "ai_task.google_ai_task"] if d == "ai_task" else []
+        run(t.food_estimate("2 rotis"))
+        self.assertEqual(self.host.ai_calls[0]["entity_id"], "ai_task.google_ai_task")
+        run(t.publish(("food",)))
+        f = t.bundle["food"]["attributes"]
+        self.assertEqual((f["ai"], f["ai_auto"]), (None, "ai_task.google_ai_task"))
+
     def test_text_only_and_comments_off(self):
         t = self.make([json.dumps({"items": ITEMS[:1]})])
         run(t.food_settings(comments=False))
